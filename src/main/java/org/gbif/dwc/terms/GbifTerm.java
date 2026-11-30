@@ -184,14 +184,14 @@ public enum GbifTerm implements Term, AlternativeNames, Serializable {
    * <br/>
    * See <a href="https://www.marineregions.org/mrgid.php">MRGID</a> for the identifier format.
    */
-  marineRegion(DwcTerm.GROUP_LOCATION),
+  marineRegionID(DwcTerm.GROUP_LOCATION),
 
   /**
    * The Key Biodiversity Area (KBA) sites in which the occurrence is located, identified using the KBA Site Identifier.
    * <br/>
    * See <a href="https://www.keybiodiversityareas.org/en/sites">KBA Sites</a> for lists and downloads.
    */
-  kbaSiteId(DwcTerm.GROUP_LOCATION),
+  kbaSiteID(DwcTerm.GROUP_LOCATION),
 
   /**
    * Any issue found during processing and interpretation or the record.
