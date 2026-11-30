@@ -187,6 +187,13 @@ public enum GbifTerm implements Term, AlternativeNames, Serializable {
   marineRegion(DwcTerm.GROUP_LOCATION),
 
   /**
+   * The Key Biodiversity Area (KBA) sites in which the occurrence is located, identified using the KBA Site Identifier.
+   * <br/>
+   * See <a href="https://www.keybiodiversityareas.org/en/sites">KBA Sites</a> for lists and downloads.
+   */
+  kbaSiteId(DwcTerm.GROUP_LOCATION),
+
+  /**
    * Any issue found during processing and interpretation or the record.
    * See <a href="https://gbif.github.io/gbif-api/apidocs/org/gbif/api/vocabulary/OccurrenceIssue.html">OccurrenceIssue enumeration</a> for possible values.
    */
