@@ -16,11 +16,10 @@
 package org.gbif.dwc.terms;
 
 import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
@@ -35,12 +34,12 @@ public class TermFactory {
   private static final Logger LOG = LoggerFactory.getLogger(TermFactory.class);
   private static final Pattern NON_ALPHA_NUM_PATTERN = Pattern.compile("[^a-zA-Z0-9#-]+");
   private static TermFactory singleton;
-  private static boolean initialized = false;
+  private static volatile boolean initialized = false;
   private static final Object LOCK = new Object();
 
-  private final Map<String, Term> terms = new HashMap<>();
-  private final Map<String, Term> classTerms = new HashMap<>();
-  private final Set<Class<? extends Enum<?>>> registeredEnumClasses = new HashSet<>();
+  private final Map<String, Term> terms = new ConcurrentHashMap<>();
+  private final Map<String, Term> classTerms = new ConcurrentHashMap<>();
+  private final Set<Class<? extends Enum<?>>> registeredEnumClasses = ConcurrentHashMap.newKeySet();
 
   public static TermFactory instance() {
     if (initialized) {
@@ -145,7 +144,7 @@ public class TermFactory {
    * Registers all terms from a new term enumeration, but only adds their qualified and prefixed names.
    * This is to avoid clashes with other usually more important terms that should be known by their simple name.
    */
-  public <T extends Enum<?> & Term> void registerQualifiedTermEnum(Class<T> termClass) {
+  public synchronized <T extends Enum<?> & Term> void registerQualifiedTermEnum(Class<T> termClass) {
     if (registeredEnumClasses.contains(termClass)) {
       LOG.debug("{} is already registered", termClass);
     } else {
@@ -174,26 +173,22 @@ public class TermFactory {
     return s == null || s.trim().isEmpty();
   }
 
-  private void addTerm(String key, Term term) {
+  private Term addTerm(String key, Term term) {
     if (isNullOrEmpty(key)) {
-      return;
+      return term;
     }
 
-    // keep class terms distinct
     Map<String, Term> map = termMap(term.isClass());
-    if (map.containsKey(key)) {
-      Term t1 = map.get(key);
-      if (!t1.equals(term)) {
-        LOG.info("{} terms {} and {} are both known as \"{}\". Keeping only earlier {}", term.isClass() ? "Class" : "Property", map.get(key), term, key, map.get(key));
-      }
-    } else {
-      map.put(key, term);
-      // also add a normalised version
-      key = normaliseTerm(key);
-      if (!map.containsKey(key)) {
-        map.put(key, term);
-      }
+    Term existing = map.putIfAbsent(key, term);
+    if (existing == null) {
+      map.putIfAbsent(normaliseTerm(key), term);
+      return term;
     }
+    if (!existing.equals(term)) {
+      LOG.info("{} terms {} and {} are both known as \"{}\". Keeping only earlier {}",
+          term.isClass() ? "Class" : "Property", existing, term, key, existing);
+    }
+    return existing;
   }
 
   private Map<String, Term> termMap(boolean isClass) {
@@ -225,12 +220,13 @@ public class TermFactory {
    */
   public Term findTerm(final String termName) throws IllegalArgumentException {
     // First try an exact match.
-    if (terms.containsKey(termName)) {
-      return terms.get(termName);
+    Term t = terms.get(termName);
+    if (t != null) {
+      return t;
     }
 
     // Try class term
-    Term t = findTermOnly(termName, true);
+    t = findTermOnly(termName, true);
     if (t == null) {
       // Try property term
       t = findTermOnly(termName, false);
@@ -288,32 +284,23 @@ public class TermFactory {
     }
 
     Map<String, Term> map = termMap(isClassTerm);
-    // first try term just as it is
-    if (map.containsKey(termName)) {
-      return map.get(termName);
-    }
-
-    // try normalised term otherwise
-    if (map.containsKey(normaliseTerm(termName))) {
-      return map.get(normaliseTerm(termName));
-    }
-    return null;
+    Term term = map.get(termName);
+    return term != null ? term : map.get(normaliseTerm(termName));
   }
 
   private Term createUnknownTerm(String termName, boolean isClassTerm) {
     // create new term instance
     Term term = UnknownTerm.build(termName, isClassTerm);
-    addTerm(termName, term);
-    addTerm(term.qualifiedName(), term);
-    return term;
+    // Publish the same instance under the qualified name and any alias.
+    term = addTerm(term.qualifiedName(), term);
+    return addTerm(termName, term);
   }
 
   private Term createBibtexTerm(String termName, boolean qualified) {
     // create new term instance
     Term term = qualified ? BibTexTerm.buildFromURI(termName) : BibTexTerm.buildFromPrefix(termName);
-    addTerm(term.qualifiedName(), term);
-    addTerm(term.prefixedName(), term);
-    return term;
+    term = addTerm(term.qualifiedName(), term);
+    return addTerm(term.prefixedName(), term);
   }
 
 }

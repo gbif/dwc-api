@@ -27,16 +27,21 @@ import java.util.Collections;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class TermFactoryTest {
@@ -298,6 +303,44 @@ public class TermFactoryTest {
     assertEquals(t1, t2);
     assertNotEquals(t1, t3);
     assertNotEquals(t2, t3);
+  }
+
+  @Test
+  public void testUnknownTermAliasUsesRegisteredInstance() {
+    Term term = TF.findPropertyTerm("http://unknown.org/survey/observer");
+    assertSame(term, TF.findPropertyTerm("survey:observer"));
+  }
+
+  @Test
+  public void testConcurrentTermRegistration() throws Exception {
+    int threads = 8;
+    ExecutorService pool = Executors.newFixedThreadPool(threads);
+    CyclicBarrier start = new CyclicBarrier(threads);
+    List<Future<List<Term>>> results = new ArrayList<>();
+    try {
+      for (int i = 0; i < threads; i++) {
+        String prefix = "https://example.org/survey/" + i + "/";
+        results.add(pool.submit(() -> {
+          List<Term> terms = new ArrayList<>();
+          start.await(10, TimeUnit.SECONDS);
+          for (int j = 0; j < 100; j++) {
+            // Resolve the same new term and register a different one in each thread.
+            terms.add(TF.findPropertyTerm("survey:field" + j));
+            UnknownTerm field = UnknownTerm.build(prefix + j, "plot" + j, j % 2 == 0);
+            TF.registerTerm(field);
+            terms.add(field);
+          }
+          return terms;
+        }));
+      }
+      for (Future<List<Term>> result : results) {
+        for (Term term : result.get(30, TimeUnit.SECONDS)) {
+          assertSame(term, TF.findTerm(term.qualifiedName(), term.isClass()));
+        }
+      }
+    } finally {
+      pool.shutdownNow();
+    }
   }
 
   /**
